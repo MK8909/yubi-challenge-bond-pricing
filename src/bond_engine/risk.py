@@ -14,7 +14,7 @@ from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
 
-from .pricing import _flows_and_times, dirty_price
+from .pricing import _discounts, _flows_and_times, dirty_price
 from .schedule import Bond
 
 ONE_BP = Decimal("0.0001")
@@ -34,8 +34,7 @@ def risk(bond: Bond, settle: date, ytm: Decimal) -> RiskResult:
     f = bond.frequency
     base = 1 + ytm / f
     pv = s1 = s2 = Decimal(0)
-    for cf, t in zip(flows, times):
-        disc = base ** -t
+    for cf, t, disc in zip(flows, times, _discounts(base, times)):
         pv += cf.amount * disc
         s1 += t * cf.amount * disc
         s2 += t * (t + 1) * cf.amount * disc

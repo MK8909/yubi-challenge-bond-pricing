@@ -87,21 +87,39 @@ def dirty_price(bond: Bond, settle: date, ytm: Decimal) -> Decimal:
     return _pv(flows, times, ytm, bond.frequency)
 
 
+def _discounts(base: Decimal, times: List[Decimal]) -> List[Decimal]:
+    """Discount factors base**-t for t = w, w+1, w+2, ...
+
+    Only ONE fractional power is evaluated; every later factor is the previous
+    one times v = 1/base. This turns n transcendental Decimal operations into
+    one plus n multiplications (the hot path for long monthly-pay bonds).
+    """
+    if not times:
+        return []
+    v = ONE / base
+    d = base ** -times[0]
+    out = [d]
+    for _ in range(len(times) - 1):
+        d *= v
+        out.append(d)
+    return out
+
+
 def _pv(flows: List[CashFlow], times: List[Decimal], y: Decimal, f: int) -> Decimal:
     base = ONE + y / f
     if base <= 0:
         raise PricingError(f"yield {y} implies non-positive discount base")
-    return sum((cf.amount / base ** t for cf, t in zip(flows, times)), ZERO)
+    return sum((cf.amount * d for cf, d in zip(flows, _discounts(base, times))), ZERO)
 
 
 def _pv_and_derivative(flows, times, y: Decimal, f: int) -> Tuple[Decimal, Decimal]:
     base = ONE + y / f
-    pv, dpv = ZERO, ZERO
-    for cf, t in zip(flows, times):
-        disc = base ** -t
-        pv += cf.amount * disc
-        dpv -= cf.amount * t * disc / (base * f)
-    return pv, dpv
+    pv, weighted = ZERO, ZERO
+    for cf, t, disc in zip(flows, times, _discounts(base, times)):
+        v = cf.amount * disc
+        pv += v
+        weighted += t * v
+    return pv, -weighted / (base * f)
 
 
 def price(bond: Bond, settle: date, ytm: Decimal) -> PriceResult:

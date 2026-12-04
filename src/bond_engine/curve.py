@@ -73,24 +73,57 @@ def price_from_curve(bond: Bond, settle: date, curve: ZeroCurve, spread: Decimal
     return total
 
 
+def _curve_terms(bond: Bond, settle: date, curve: ZeroCurve):
+    """(amount, t_pay, t_settle, zero(t_pay), zero(t_settle)) for each remaining flow."""
+    flows, _, _ = _flows_and_times(bond, settle)
+    t0 = year_fraction(curve.curve_date, settle, DayCount.ACT_365F)
+    z0 = curve.zero_rate(t0) if t0 > 0 else ZERO
+    out = []
+    for cf in flows:
+        if cf.payment_date <= settle:
+            continue
+        t = year_fraction(curve.curve_date, cf.payment_date, DayCount.ACT_365F)
+        out.append((cf.amount, t, t0, curve.zero_rate(t), z0))
+    return out
+
+
 def z_spread(bond: Bond, settle: date, curve: ZeroCurve, dirty: Decimal) -> Decimal:
-    """Constant spread over the zero curve that reproduces a market dirty price (bisection)."""
+    """Constant spread over the zero curve that reproduces a market dirty price.
+
+    Safeguarded Newton: PV(s) = sum A_i exp(-(z_i + s) t_i + (z0 + s) t0) is strictly
+    decreasing in s, so a bracket [lo, hi] is kept and Newton steps that leave it
+    fall back to bisection.
+    """
     if dirty <= 0:
         raise PricingError("dirty price must be positive")
+    terms = _curve_terms(bond, settle, curve)
+
+    def pv_and_slope(s: Decimal):
+        pv = slope = ZERO
+        for amt, t, t0, z, z0 in terms:
+            v = amt * (-(z + s) * t + ((z0 + s) * t0 if t0 > 0 else ZERO)).exp()
+            pv += v
+            slope -= v * (t - (t0 if t0 > 0 else ZERO))
+        return pv, slope
+
     lo, hi = Decimal("-0.5"), Decimal("2")
-    f_lo = price_from_curve(bond, settle, curve, lo) - dirty
-    f_hi = price_from_curve(bond, settle, curve, hi) - dirty
-    if f_lo < 0 or f_hi > 0:
+    if pv_and_slope(lo)[0] < dirty or pv_and_slope(hi)[0] > dirty:
         raise PricingError(f"{bond.bond_id}: price {dirty} outside solvable z-spread range")
+    s = ZERO
     for _ in range(200):
-        mid = (lo + hi) / 2
-        if price_from_curve(bond, settle, curve, mid) > dirty:
-            lo = mid
+        pv, slope = pv_and_slope(s)
+        err = pv - dirty
+        if abs(err) <= Decimal("1e-20"):
+            return s
+        if err > 0:
+            lo = s
         else:
-            hi = mid
-        if hi - lo < Decimal("1e-18"):
-            break
-    return (lo + hi) / 2
+            hi = s
+        nxt = s - err / slope if slope != 0 else None
+        s = nxt if nxt is not None and lo < nxt < hi else (lo + hi) / 2
+        if hi - lo < Decimal("1e-28"):
+            return s
+    raise PricingError(f"{bond.bond_id}: z-spread solver did not converge")  # pragma: no cover
 
 
 def key_rate_dv01(bond: Bond, settle: date, curve: ZeroCurve, bump: Decimal = Decimal("0.0001")):

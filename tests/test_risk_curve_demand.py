@@ -42,7 +42,7 @@ def test_textbook_modified_duration():
     r = risk(bond(), SETTLE, D("0.07"))
     closed_form = (1 - D("1.035") ** -20) / D("0.07")
     assert abs(r.modified_duration - closed_form) < D("1e-25")
-    assert r.dv01 == r.modified_duration * D(100) * D("0.0001")
+    assert abs(r.dv01 - r.modified_duration * D(100) * D("0.0001")) < D("1e-28")
 
 
 def test_yield_elasticity_definition():

@@ -134,3 +134,14 @@ def test_invariant_determinism():
     b = bond(day_count=DayCount.ACT_ACT_ICMA)
     results = {price(b, date(2025, 2, 27), D("0.0733")) for _ in range(50)}
     assert len(results) == 1
+
+
+def test_recursive_discounting_matches_direct_powers():
+    """Optimised v**(w+j) by repeated multiplication must equal direct powers
+    to ~1e-30 even for 50y monthly (600 periods) at extreme yields."""
+    from bond_engine.pricing import _discounts
+    for y in (D("-0.05"), D("0.0001"), D("0.07"), D("0.6")):
+        base = 1 + y / 12
+        times = [D("0.3141592653") + j for j in range(600)]
+        for fast, t in zip(_discounts(base, times), times):
+            assert abs(fast - base ** -t) <= D("1e-28") * (base ** -t)
