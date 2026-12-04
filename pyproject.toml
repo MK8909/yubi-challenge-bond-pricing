@@ -1,0 +1,18 @@
+[build-system]
+requires = ["setuptools==75.6.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "bond-engine"
+version = "0.1.0"
+description = "Deterministic high-precision bond pricing engine (Yubi Engineering Challenge, Problem 1)"
+requires-python = ">=3.11,<3.14"
+dependencies = []   # core engine uses only the Python standard library
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]
+addopts = "-q"
